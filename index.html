@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Work Order Classifier</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --text: #172033;
+      --muted: #65708a;
+      --border: #dfe4ee;
+      --accent: #2357d8;
+      --shadow: 0 10px 30px rgba(24, 39, 75, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap {
+      width: min(1200px, calc(100% - 32px));
+      margin: 34px auto 60px;
+    }
+    header {
+      margin-bottom: 22px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(28px, 5vw, 42px);
+      letter-spacing: -0.03em;
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0;
+      max-width: 850px;
+      line-height: 1.55;
+    }
+    .rules {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin: 22px 0;
+    }
+    .rule {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .rule strong {
+      display: block;
+      font-size: 18px;
+      margin-bottom: 6px;
+    }
+    .rule span { color: var(--muted); line-height: 1.45; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 20px;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    button, .file-label {
+      appearance: none;
+      border: 0;
+      border-radius: 10px;
+      padding: 11px 15px;
+      font-weight: 700;
+      cursor: pointer;
+      background: var(--accent);
+      color: white;
+      font-size: 14px;
+    }
+    button.secondary, .file-label.secondary {
+      background: #eef2ff;
+      color: #2443a8;
+    }
+    button.ghost {
+      background: #f2f4f8;
+      color: #364155;
+    }
+    input[type="file"] { display: none; }
+    textarea {
+      width: 100%;
+      min-height: 220px;
+      resize: vertical;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--text);
+      background: #fbfcfe;
+    }
+    .hint {
+      color: var(--muted);
+      font-size: 13px;
+      margin: 10px 0 0;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .stat .label { color: var(--muted); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+    .stat .value { font-size: 34px; font-weight: 800; margin-top: 5px; }
+    .filters {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .filter {
+      background: #f2f4f8;
+      color: #364155;
+    }
+    .filter.active {
+      background: #172033;
+      color: white;
+    }
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 760px;
+    }
+    th, td {
+      padding: 12px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .05em;
+    }
+    .pill {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 800;
+      background: #eef2ff;
+      color: #2443a8;
+    }
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 28px;
+    }
+    @media (max-width: 800px) {
+      .rules, .stats { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 520px) {
+      .rules, .stats { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>Work Order Classifier</h1>
+      <p class="subtitle">
+        Count and divide work orders into PS, E&amp;I, and Respiratory.
+        The classifier checks each full row so it can recognize identity codes and disconnect audits.
+      </p>
+    </header>
+
+    <section class="rules">
+      <div class="rule">
+        <strong>PS</strong>
+        <span>Any work order containing <b>HSSG-130-999-001</b>.</span>
+      </div>
+      <div class="rule">
+        <strong>E&amp;I</strong>
+        <span>Any work order containing <b>HSSG-130-665</b>, or containing the words <b>disconnect audit</b>.</span>
+      </div>
+      <div class="rule">
+        <strong>Respiratory</strong>
+        <span>Any work order that does not match the PS or E&amp;I rules.</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar">
+        <label class="file-label secondary" for="fileInput">Upload CSV / TXT</label>
+        <input id="fileInput" type="file" accept=".csv,.txt,text/csv,text/plain" />
+        <button id="classifyBtn">Classify Work Orders</button>
+        <button class="ghost" id="sampleBtn">Load Example</button>
+        <button class="ghost" id="clearBtn">Clear</button>
+      </div>
+      <textarea id="inputData" placeholder="Paste work orders here. One work order per line is simplest.
+
+Example:
+WO-1001,HSSG-130-999-001,Replace component
+WO-1002,HSSG-130-665,Inspect panel
+WO-1003,Disconnect Audit,Building 4
+WO-1004,Replace oxygen hose"></textarea>
+      <p class="hint">
+        CSV files are supported. The app treats the first row as a header only when it looks like one; otherwise every nonblank line is treated as a work order.
+      </p>
+    </section>
+
+    <section class="stats">
+      <div class="stat"><div class="label">Total</div><div class="value" id="totalCount">0</div></div>
+      <div class="stat"><div class="label">PS</div><div class="value" id="psCount">0</div></div>
+      <div class="stat"><div class="label">E&amp;I</div><div class="value" id="eiCount">0</div></div>
+      <div class="stat"><div class="label">Respiratory</div><div class="value" id="respCount">0</div></div>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar" style="justify-content:space-between;">
+        <div class="filters">
+          <button class="filter active" data-filter="All">All</button>
+          <button class="filter" data-filter="PS">PS</button>
+          <button class="filter" data-filter="E&I">E&amp;I</button>
+          <button class="filter" data-filter="Respiratory">Respiratory</button>
+        </div>
+        <button class="secondary" id="exportBtn">Download Classified CSV</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Category</th>
+              <th>Work Order Data</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody">
+            <tr><td colspan="3" class="empty">No work orders classified yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+<script>
+  const inputData = document.getElementById('inputData');
+  const fileInput = document.getElementById('fileInput');
+  const resultsBody = document.getElementById('resultsBody');
+  const totalCount = document.getElementById('totalCount');
+  const psCount = document.getElementById('psCount');
+  const eiCount = document.getElementById('eiCount');
+  const respCount = document.getElementById('respCount');
+
+  let classifiedRows = [];
+  let activeFilter = 'All';
+
+  function classifyRow(text) {
+    const normalized = text.toUpperCase();
+
+    // Priority 1: PS
+    if (normalized.includes('HSSG-130-999-001')) {
+      return 'PS';
+    }
+
+    // Priority 2: E&I
+    if (
+      normalized.includes('HSSG-130-665') ||
+      /DISCONNECT[\s\-_]*AUDIT/.test(normalized)
+    ) {
+      return 'E&I';
+    }
+
+    // Everything else
+    return 'Respiratory';
+  }
+
+  function looksLikeHeader(line) {
+    const v = line.toUpperCase();
+    return (
+      (v.includes('WORK') && v.includes('ORDER')) ||
+      v.includes('IDENTITY') ||
+      v.includes('DESCRIPTION') ||
+      v.includes('CATEGORY')
+    ) && !v.includes('HSSG-130-');
+  }
+
+  function parseRows(raw) {
+    let rows = raw
+      .split(/\r?\n/)
+      .map(x => x.trim())
+      .filter(Boolean);
+
+    if (rows.length > 1 && looksLikeHeader(rows[0])) {
+      rows = rows.slice(1);
+    }
+    return rows;
+  }
+
+  function classifyAll() {
+    const rows = parseRows(inputData.value);
+    classifiedRows = rows.map((raw, i) => ({
+      number: i + 1,
+      raw,
+      category: classifyRow(raw)
+    }));
+    activeFilter = 'All';
+    document.querySelectorAll('.filter').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.filter === 'All');
+    });
+    updateStats();
+    renderTable();
+  }
+
+  function updateStats() {
+    totalCount.textContent = classifiedRows.length;
+    psCount.textContent = classifiedRows.filter(r => r.category === 'PS').length;
+    eiCount.textContent = classifiedRows.filter(r => r.category === 'E&I').length;
+    respCount.textContent = classifiedRows.filter(r => r.category === 'Respiratory').length;
+  }
+
+  function renderTable() {
+    const visible = activeFilter === 'All'
+      ? classifiedRows
+      : classifiedRows.filter(r => r.category === activeFilter);
+
+    if (!visible.length) {
+      resultsBody.innerHTML = '<tr><td colspan="3" class="empty">No matching work orders.</td></tr>';
+      return;
+    }
+
+    resultsBody.innerHTML = visible.map(row => `
+      <tr>
+        <td>${row.number}</td>
+        <td><span class="pill">${escapeHtml(row.category)}</span></td>
+        <td>${escapeHtml(row.raw)}</td>
+      </tr>
+    `).join('');
+  }
+
+  function escapeHtml(value) {
+    return value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#039;');
+  }
+
+  function csvEscape(value) {
+    const s = String(value ?? '');
+    return `"${s.replaceAll('"', '""')}"`;
+  }
+
+  function exportCsv() {
+    if (!classifiedRows.length) {
+      alert('Classify some work orders first.');
+      return;
+    }
+
+    const lines = [
+      ['Row', 'Category', 'Work Order Data'].map(csvEscape).join(','),
+      ...classifiedRows.map(r =>
+        [r.number, r.category, r.raw].map(csvEscape).join(',')
+      )
+    ];
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'classified_work_orders.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  document.getElementById('classifyBtn').addEventListener('click', classifyAll);
+
+  document.getElementById('sampleBtn').addEventListener('click', () => {
+    inputData.value = [
+      'WO-1001,HSSG-130-999-001,PS equipment repair',
+      'WO-1002,HSSG-130-665-ABC,Electrical inspection',
+      'WO-1003,Disconnect Audit,Building 4',
+      'WO-1004,Replace oxygen hose',
+      'WO-1005,Respirator inspection'
+    ].join('\n');
+    classifyAll();
+  });
+
+  document.getElementById('clearBtn').addEventListener('click', () => {
+    inputData.value = '';
+    fileInput.value = '';
+    classifiedRows = [];
+    activeFilter = 'All';
+    updateStats();
+    renderTable();
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', exportCsv);
+
+  document.querySelectorAll('.filter').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeFilter = btn.dataset.filter;
+      document.querySelectorAll('.filter').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderTable();
+    });
+  });
+
+  fileInput.addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    inputData.value = await file.text();
+    classifyAll();
+  });
+</script>
+</body>
+</html>
